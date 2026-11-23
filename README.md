@@ -10,7 +10,7 @@ Static marketing site for HandyMatch (handymatch.us): a homeowner request page a
 | `pros.html` | Pro (contractor) landing page with pricing and sign-up form |
 | `privacy.html`, `terms.html` | Placeholders for attorney-reviewed legal text |
 | `assets/styles.css` | All styles (colors are CSS variables at the top) |
-| `assets/site.js` | Small enhancements: service tiles pre-fill the form; demo form handling |
+| `assets/site.js` | Small enhancements: service tiles pre-fill the form; sends both forms to Supabase |
 
 ## Preview locally
 
@@ -31,7 +31,7 @@ Search the code for `[` and `TODO`:
 - `[CITY]`, `[YOUR PHONE]`, `[PRO SUPPORT PHONE]`, `[LEGAL ENTITY NAME]`, `[CITY, STATE]`
 - Prices on `pros.html` (`[$35]`, `[$50]`, `[$65]`)
 - The `tel:` link in the homepage header
-- The pro sign-up form still runs in demo mode (shows a thank-you, sends nothing). The homeowner form is live: it posts to the Supabase function `submit-request`.
+- Both forms are live: the homeowner form posts to the Supabase function `submit-request`, the pro form to `submit-pro-signup`.
 - Privacy policy and terms text, and the consent wording under the homeowner form (have a TCPA attorney review it)
 
 ## Database (Supabase)
@@ -46,4 +46,10 @@ Lead routing and credits go through the `assign_lead` and `issue_credit` functio
 
 `supabase/functions/submit-request/index.ts` is a Supabase Edge Function that receives the homeowner form, checks the fields (service, name, 5-digit ZIP, US mobile number, consent), blocks other websites and simple spam bots, limits each phone number to 5 requests a day, and saves the homeowner and request (with consent text, time, IP and browser) using the service role key. Requests arrive with status `new`.
 
-If you move the site to another domain, add it to `ALLOWED_ORIGINS` in that file and redeploy.
+### Pro form → database
+
+`supabase/functions/submit-pro-signup/index.ts` receives the pro sign-up form with the same protections (allowed sites only, spam trap, 3 sign-ups per phone a day). It checks business and contact name, US mobile number, email, at least one trade and 1–50 five-digit ZIP codes, and saves an application in `pro_applications` with status `new`, plus the terms text, time, IP and browser. A pro can't be created straight from the form because every row in `pros` needs a login; review the application, create the pro's account, then set the application's status to `approved` and fill in `pro_id`.
+
+The form's "Mounting and assembly" box covers both `tv_mounting` and `furniture_assembly`.
+
+If you move the site to another domain, add it to `ALLOWED_ORIGINS` in both function files and redeploy.

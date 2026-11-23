@@ -122,8 +122,8 @@
           <li>Get leads by text, call back with one tap</li>
         </ol>
       </div>
-      <!-- TODO: set action to your buyer onboarding endpoint or CRM webhook -->
-      <form class="card-form wide" id="pro-form" action="" method="post" aria-label="Join as a pro" data-demo="true">
+      <form class="card-form wide" id="pro-form" method="post" aria-label="Join as a pro"
+            data-endpoint="https://qpgwtkvfoenjkvncmtvj.supabase.co/functions/v1/submit-pro-signup">
         <div class="row">
           <label class="field grow">Business name
             <input type="text" name="business" autocomplete="organization" required>
@@ -152,11 +152,15 @@
         </fieldset>
         <div class="row">
           <label class="field grow">ZIP codes you serve
-            <input type="text" name="zips" placeholder="Separate with commas" required>
+            <input type="text" name="zips" placeholder="Separate with commas" pattern="\s*[0-9]{5}(\s*[,; ]\s*[0-9]{5})*\s*" title="5-digit ZIP codes, separated by commas" required>
           </label>
           <label class="field">License # (if any)
             <input type="text" name="license">
           </label>
+        </div>
+        <!-- Spam trap: hidden from people, often filled in by bots. -->
+        <div aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden">
+          <label>Website <input type="text" name="website" tabindex="-1" autocomplete="off"></label>
         </div>
         <button class="btn btn-cta btn-block" type="submit">Create my pro account</button>
         <p class="consent" style="font-size: 13px">No card needed for your free leads. By signing up you agree to the <a href="terms.html">Pro Terms</a>.</p>

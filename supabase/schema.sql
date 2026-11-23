@@ -427,3 +427,37 @@ insert into public.price_list (service, product, price_cents) values
   ('furniture_assembly', 'call',         5000),
   ('garage_door',        'premium_call', 6500),
   ('appliance_repair',   'premium_call', 6500);
+
+-- ---------------------------------------------------------------------
+-- 7. Pro sign-up applications (from the pros.html form)
+-- ---------------------------------------------------------------------
+-- The public form can't create a row in public.pros (that needs a login),
+-- so sign-ups land here. Review each one, create the pro's login and pros
+-- row, then set status = 'approved' and pro_id.
+create type public.application_status as enum ('new', 'contacted', 'approved', 'rejected');
+
+create table public.pro_applications (
+  id              uuid primary key default gen_random_uuid(),
+  business_name   text not null,
+  contact_name    text not null,
+  phone           text not null,
+  email           text not null,
+  trades          public.service_type[] not null check (cardinality(trades) > 0),
+  zip_codes       text[] not null check (cardinality(zip_codes) between 1 and 50),
+  license_number  text,
+  status          public.application_status not null default 'new',
+  pro_id          uuid references public.pros(id),
+  source          text,
+  terms_text      text not null,
+  terms_ip        inet,
+  terms_user_agent text,
+  note            text,
+  created_at      timestamptz not null default now()
+);
+
+create index pro_applications_phone_created_idx on public.pro_applications (phone, created_at);
+create index pro_applications_status_idx on public.pro_applications (status, created_at);
+
+-- Only the server (service role) reads or writes applications.
+alter table public.pro_applications enable row level security;
+grant select, insert, update, delete on public.pro_applications to service_role;

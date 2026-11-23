@@ -74,15 +74,70 @@
     });
   }
 
-  // Forms still in demo mode (the pro sign-up form): show a thank-you only.
-  document.querySelectorAll('form[data-demo="true"]').forEach(function (form) {
-    form.addEventListener('submit', function (event) {
-      if (form.getAttribute('action')) return;
+  // Shared: POST a JSON payload, then show the result in the form's status line.
+  function sendForm(form, payload, labels, successText, buttonText) {
+    var status = form.querySelector('.form-status');
+    var button = form.querySelector('button[type="submit"]');
+    button.disabled = true;
+    button.textContent = 'Sending…';
+    status.textContent = '';
+
+    fetch(form.dataset.endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    })
+      .then(function (res) { return res.json().catch(function () { return {}; }).then(function (body) { return { ok: res.ok, body: body }; }); })
+      .then(function (result) {
+        if (result.ok) {
+          status.textContent = successText;
+          form.reset();
+        } else if (result.body && result.body.fields) {
+          status.textContent = 'Please check: ' + result.body.fields.map(function (f) { return labels[f] || f; }).join(', ') + '.';
+        } else {
+          status.textContent = (result.body && result.body.error) || 'Something went wrong. Please try again or call us.';
+        }
+      })
+      .catch(function () {
+        status.textContent = 'We couldn’t send that. Check your connection and try again, or call us.';
+      })
+      .finally(function () {
+        button.disabled = false;
+        button.textContent = buttonText;
+      });
+  }
+
+  // Pro sign-up form: send to the Supabase function as an application.
+  var proForm = document.getElementById('pro-form');
+  if (proForm && proForm.dataset.endpoint) {
+    proForm.addEventListener('submit', function (event) {
       event.preventDefault();
-      if (!form.reportValidity()) return;
-      var status = form.querySelector('.form-status');
-      if (status) status.textContent = 'Thanks! We’ll text you within one business day to finish setup.';
-      form.reset();
+      var status = proForm.querySelector('.form-status');
+      var data = new FormData(proForm);
+      var trades = data.getAll('trades');
+      if (!trades.length) {
+        status.textContent = 'Please pick at least one trade.';
+        return;
+      }
+      if (!proForm.reportValidity()) return;
+
+      var terms = proForm.querySelector('.consent');
+      sendForm(proForm, {
+        business: data.get('business'),
+        name: data.get('name'),
+        phone: data.get('phone'),
+        email: data.get('email'),
+        trades: trades,
+        zips: data.get('zips'),
+        license: data.get('license'),
+        website: data.get('website'),
+        terms: true,
+        terms_text: terms ? terms.textContent.replace(/\s+/g, ' ').trim() : '',
+        source: trafficSource()
+      }, {
+        business: 'business name', name: 'your name', phone: 'mobile phone (10 digits)', email: 'email',
+        trades: 'trades', zips: 'ZIP codes (5 digits each)', terms: 'terms'
+      }, 'Thanks! We’ll text you within one business day to finish setup.', 'Create my pro account');
     });
-  });
+  }
 })();
