@@ -7,6 +7,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="claude:search" content="A private test page for the house report: sign in, then enter a street address to see its specs, upload photos for an AI condition check, a home score, flood, wildfire and earthquake hazard zones, asking price compared with the ZIP median, tax and sale history, and everyday places within a mile. Laid out like an assessor's property card with a concrete-grey header, black type and one yellow highlight. Also called a home report, property fact sheet or house lookup.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
 /* VOICE work: a property fact sheet a buyer or agent reads closely
@@ -47,6 +48,7 @@ h2{font-size:22px;margin-bottom:14px}
 .facts div{padding:10px 12px 8px 0;border-bottom:1px solid var(--rule)}
 .facts b{display:block;font-size:22px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .facts span{font-size:13px;color:var(--mute)}
+.facts div:first-child{grid-column:span 2}
 @media(max-width:760px){.head{grid-template-columns:minmax(0,1fr)}}
 </style>
 <header class="band top">
@@ -133,12 +135,89 @@ svg text{font:14px "Hanken Grotesk",system-ui,sans-serif;fill:var(--ink);paint-o
 </section>
 
 <style>
+.cost{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:28px 56px;align-items:start}
+@media(max-width:820px){.cost{grid-template-columns:minmax(0,1fr)}}
+.ctl{display:grid;gap:14px}
+.ctl label{display:grid;gap:4px;font-size:14px}
+.ctl .row{display:flex;justify-content:space-between;gap:12px}
+.ctl .row b{font-variant-numeric:tabular-nums;white-space:nowrap}
+.ctl input[type=range]{width:100%;accent-color:var(--ink);min-height:28px}
+.ctl input[type=number],.ctl select{font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--ink);background:var(--bg);color:var(--ink);min-height:44px;width:100%}
+.two2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.total{font-size:clamp(44px,6vw,64px);font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.stack{display:flex;height:22px;margin:18px 0 10px;border:1px solid var(--ink)}
+.stack span{display:block;height:100%}
+.legend{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:15px}
+.legend li{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:10px;align-items:center}
+.legend i{width:14px;height:14px;display:block;border:1px solid var(--ink)}
+.legend b{font-variant-numeric:tabular-nums}
+.mapwrap{display:grid;grid-template-columns:minmax(0,1fr) 16em;gap:16px}
+@media(max-width:820px){.mapwrap{grid-template-columns:minmax(0,1fr)}}
+#map{height:min(70vh,520px);min-height:340px;border:1px solid var(--ink);background:var(--soft)}
+.layers{display:grid;gap:10px;align-content:start;font-size:15px}
+.layers label{display:flex;gap:10px;align-items:flex-start;min-height:28px;cursor:pointer}
+.layers input{width:20px;height:20px;flex:none;margin-top:1px;accent-color:var(--ink)}
+.layers small{display:block;color:var(--mute);font-size:13px}
+.leaflet-container{font:14px "Hanken Grotesk",system-ui,sans-serif}
+</style>
+<section class="band" style="padding-top:0" id="costs">
+  <div class="wrap cost">
+    <div>
+      <h2>Monthly cost</h2>
+      <p class="mute" style="margin-top:0">Move the sliders to see what owning this home could cost each month. Estimates only; use your lender's quote.</p>
+      <div class="ctl">
+        <label for="cPrice"><span class="row"><span>Price</span></span><input id="cPrice" type="number" min="0" step="1000" inputmode="numeric"></label>
+        <label for="cDown"><span class="row"><span>Down payment</span><b id="cDownOut"></b></span><input id="cDown" type="range" min="0" max="50" step="1" value="20"></label>
+        <label for="cRate"><span class="row"><span>Interest rate</span><b id="cRateOut"></b></span><input id="cRate" type="range" min="2" max="10" step="0.125" value="6.5"></label>
+        <div class="two2">
+          <label for="cTerm">Loan length<select id="cTerm"><option value="30">30 years</option><option value="15">15 years</option></select></label>
+          <label for="cTax">Property tax, % a year<input id="cTax" type="number" min="0" max="5" step="0.01"></label>
+          <label for="cIns">Insurance, $ a year<input id="cIns" type="number" min="0" step="50"></label>
+          <label for="cHoa">HOA, $ a month<input id="cHoa" type="number" min="0" step="10"></label>
+        </div>
+        <label for="cKeep"><span class="row"><span>Upkeep, % of price a year</span><b id="cKeepOut"></b></span><input id="cKeep" type="range" min="0" max="4" step="0.25" value="1"></label>
+      </div>
+    </div>
+    <div>
+      <div class="mute" style="font-size:15px">Estimated monthly cost</div>
+      <div class="total" id="cTotal">–</div>
+      <div class="stack" id="cStack" role="img" aria-label="Monthly cost broken into parts"></div>
+      <ul class="legend" id="cLegend"></ul>
+      <p class="est mute" id="cNote"></p>
+    </div>
+  </div>
+</section>
+
+<section class="band" style="padding-top:0" id="mapsec">
+  <div class="wrap">
+    <h2>Map</h2>
+    <div class="mapwrap">
+      <div id="map" role="region" aria-label="Map of the home with hazard layers"></div>
+      <div class="layers" id="layers">
+        <label><input type="checkbox" id="lFlood" checked><span><b>Flood zones</b><small>FEMA flood maps. Blue areas are high risk.</small></span></label>
+        <label><input type="checkbox" id="lFire"><span><b>Wildfire hazard</b><small>US Forest Service. Red is very high.</small></span></label>
+        <label><input type="checkbox" id="lFault"><span><b>Fault lines</b><small>California map; outside California it shows nothing.</small></span></label>
+        <label><input type="checkbox" id="lPlaces" checked><span><b>Nearby places</b><small>Nearest parks, schools, food stores, health care and more.</small></span></label>
+        <p class="mute" id="mapMsg" style="font-size:13px;margin:0"></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
 .photo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:28px 56px}
 @media(max-width:820px){.photo{grid-template-columns:minmax(0,1fr)}}
 .drop{border:2px dashed var(--rule);padding:18px;background:var(--soft)}
-.drop input[type=file]{font:inherit;font-size:15px;max-width:100%}
-.thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px;margin:12px 0}
-.thumbs img{width:100%;aspect-ratio:1;object-fit:cover;display:block}
+.drop.over{border-color:var(--ink);background:var(--plane)}
+.dz{display:block;text-align:center;padding:18px 10px;border:1px solid var(--rule);background:var(--bg);cursor:pointer}
+.dz b{display:block;font-size:17px}
+.dz input{position:absolute;width:1px;height:1px;opacity:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:12px 0}
+.card{position:relative;background:var(--bg);border:1px solid var(--rule)}
+.card img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block}
+.card select{font:inherit;font-size:14px;width:100%;border:0;border-top:1px solid var(--rule);padding:8px;background:var(--bg);color:var(--ink);min-height:40px}
+.card .x{position:absolute;top:4px;right:4px;width:30px;height:30px;border:1px solid #111;background:#fff;color:#111;font-size:18px;line-height:1;cursor:pointer}
+.card .n{position:absolute;top:4px;left:4px;background:#111;color:#fff;font-size:12px;font-weight:700;padding:2px 6px}
 .consent{display:flex;gap:10px;align-items:flex-start;font-size:14px;margin:10px 0}
 .consent input{width:20px;height:20px;margin-top:2px;flex:none}
 .pbtn{font:inherit;font-weight:700;padding:0 22px;min-height:44px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer}
@@ -147,6 +226,8 @@ svg text{font:14px "Hanken Grotesk",system-ui,sans-serif;fill:var(--ink);paint-o
 .areas{width:100%;border-collapse:collapse;font-size:15px}
 .areas td{text-align:left;white-space:normal;padding:8px 6px;border-bottom:1px solid var(--rule)}
 .areas td:nth-child(2){white-space:nowrap}
+.areas tr.has{cursor:pointer}
+.areas tr.has:hover td{background:var(--soft)}
 .g{display:inline-block;padding:1px 8px;border:1px solid var(--ink);font-size:13px;font-weight:700}
 .g.bad{border-color:var(--risk);color:var(--risk)}
 .g.top{background:var(--hi);color:#111;border-color:#111}
@@ -155,16 +236,29 @@ svg text{font:14px "Hanken Grotesk",system-ui,sans-serif;fill:var(--ink);paint-o
 .rep .u{font-size:13px;font-weight:700}
 .rep .u.now{color:var(--risk)}
 .rep a{margin-left:auto;font-size:14px;color:var(--ink)}
+.see{font:inherit;font-size:14px;background:none;border:0;padding:0;text-decoration:underline;color:var(--ink);cursor:pointer}
+.gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:6px;margin-top:14px}
+.gal button{padding:0;border:1px solid var(--rule);background:none;cursor:pointer;position:relative}
+.gal img{width:100%;aspect-ratio:1;object-fit:cover;display:block}
+.gal span{position:absolute;left:0;right:0;bottom:0;background:rgba(0,0,0,.65);color:#fff;font-size:12px;padding:2px 4px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lb{position:fixed;inset:0;background:rgba(10,10,10,.92);display:grid;grid-template-rows:auto minmax(0,1fr) auto;z-index:2000;color:#fff}
+.lb[hidden]{display:none}
+.lb header{display:flex;justify-content:space-between;align-items:center;padding:10px 16px;gap:12px}
+.lb img{max-width:100%;max-height:100%;margin:auto;display:block;object-fit:contain}
+.lb .mid{display:grid;place-items:center;min-height:0;padding:0 56px;position:relative}
+.lb .nav{position:absolute;top:50%;transform:translateY(-50%);width:44px;height:44px;border:1px solid #fff;background:rgba(0,0,0,.5);color:#fff;font-size:22px;cursor:pointer}
+.lb .prev{left:6px}.lb .next{right:6px}
+.lb footer{padding:12px 16px;font-size:15px;max-width:900px;margin:0 auto}
+.lb button.close{font:inherit;font-weight:700;border:1px solid #fff;background:none;color:#fff;min-height:40px;padding:0 14px;cursor:pointer}
 </style>
-<section class="band" style="padding-top:0">
+<section class="band" style="padding-top:0" id="photos">
   <div class="wrap photo">
     <div>
       <h2>Photo check</h2>
-      <p class="mute" style="margin-top:0">Upload up to 12 photos of the roof, outside, kitchen, bathrooms, rooms and the water heater or furnace. Claude grades what it can see and lists likely repairs. It fills the condition part (45%) of the home score.</p>
+      <p class="mute" style="margin-top:0">Drop up to 12 photos and tag each room. Claude grades what it can see and lists likely repairs; it fills the condition part (45%) of the home score.</p>
       <form class="drop" id="pf">
-        <label for="pfiles"><b>Choose photos</b></label><br>
-        <input id="pfiles" type="file" accept="image/*" multiple>
-        <div class="thumbs" id="thumbs"></div>
+        <label class="dz" for="pfiles"><b>Drop photos here or tap to choose</b><span class="mute">Roof, outside, kitchen, bathrooms, rooms, water heater or furnace</span><input id="pfiles" type="file" accept="image/*" multiple></label>
+        <div class="cards" id="cards"></div>
         <label class="consent"><input id="pconsent" type="checkbox"><span id="pconsentText">I took these photos or have permission to share them, and they show this house. Location data is removed before upload.</span></label>
         <button class="pbtn" id="pgo" type="submit" disabled>Check photos</button>
         <p id="pmsg" class="mute" role="status" style="font-size:14px;min-height:1.4em;margin:10px 0 0"></p>
@@ -175,10 +269,16 @@ svg text{font:14px "Hanken Grotesk",system-ui,sans-serif;fill:var(--ink);paint-o
       <p class="mute" id="condSum" style="margin-top:0">No photos checked yet. Add photos to grade this home's visible condition.</p>
       <div class="scroll"><table class="areas" id="areas"><tbody></tbody></table></div>
       <ul class="rep" id="repairs"></ul>
+      <div class="gal" id="gal"></div>
       <p class="est mute" id="condNote"></p>
     </div>
   </div>
 </section>
+<div class="lb" id="lb" hidden role="dialog" aria-modal="true" aria-label="Photo viewer">
+  <header><b id="lbTitle"></b><button class="close" id="lbClose" type="button">Close</button></header>
+  <div class="mid"><button class="nav prev" id="lbPrev" type="button" aria-label="Previous photo">‹</button><img id="lbImg" alt=""><button class="nav next" id="lbNext" type="button" aria-label="Next photo">›</button></div>
+  <footer id="lbCap"></footer>
+</div>
 
 <style>
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px 56px}
@@ -218,6 +318,8 @@ thead th{font-weight:500;color:var(--mute);border-bottom:2px solid var(--ink)}
 </section>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script src="https://unpkg.com/esri-leaflet@3.0.12/dist/esri-leaflet.js"></script>
 <script>
 {
 const SB_URL = 'https://pipzvzxcfvsxyiwmqpyv.supabase.co';
@@ -227,7 +329,7 @@ let accessToken = null;
 const ENDPOINT = 'https://pipzvzxcfvsxyiwmqpyv.supabase.co/functions/v1/home-report';
 const PHOTO_ENDPOINT = 'https://pipzvzxcfvsxyiwmqpyv.supabase.co/functions/v1/home-photos';
 const HANDYMATCH = 'https://handymatch-us.github.io/webpages/';
-const SAMPLE = {"lat":38.085226,"lon":-122.560306,"zip":"94947","flood":{"text":"Zone X: minimal flood risk.","zone":"X","subtype":"AREA OF MINIMAL FLOOD HAZARD","high_risk":false},"value":{"kind":"asking","ppsf":757,"price":1060000,"vs_zip_pct":15,"compared_with":11,"zip_median_ppsf":660},"scores":{"fire":95,"flood":95,"quake":65,"overall":51,"weights":{"condition":45,"age_systems":35,"natural_hazards":20},"condition":null,"age_systems":48,"other_hazards":55,"natural_hazards":55,"overall_is_partial":true},"hazards":{"note":"From federal (FEMA, USGS, US Forest Service) and, in California, state maps. Informational only, not an official natural hazard disclosure.","fire_map":"CAL FIRE Fire Hazard Severity Zones (2025, local areas)","landslide":false,"fault_zone":null,"faults_3mi":[{"age":"<1,600,000","name":"Burdell Mountain fault"}],"fire_class":"NonWildland","report_link":null,"liquefaction":false,"wildfire_potential":"Non-burnable","shaking_category":"D","peak_ground_accel_g":0.6,"census_tract":"06041104102","california_maps":"true","fema_loss_ratings":{"Hail":"Very Low","Drought":"Very Low","Tornado":"Very Low","Avalanche":"Very Low","Heat wave":"Relatively Low","Landslide":"Relatively Low","Lightning":"Very Low","Earthquake":"Relatively High","Strong wind":"Very Low","River flooding":"Relatively High","Coastal flooding":"Relatively Low"}},"address":"1284 Lynwood Dr, Novato, CA 94947","listing":{"mls":"326094883","price":1060000,"listed":"2026-11-20","office":"Golden Gate Sotheby's International Realty","days_on_market":17},"nearest":{"parks":[{"name":"Lynnwood Hill Park","miles":0.2},{"name":"Indian Valley Trail","miles":0.85},{"name":"Arroyo Avichi Playground","miles":0.9}],"dining":[{"name":"Krispy Krunchy Chicken","miles":0.35},{"name":"Pardon My Cheesesteak","miles":0.42},{"name":"In-N-Out Burger","miles":0.42}],"health":[{"name":"Tamalpais Pediatrics","miles":0.49},{"name":"CVS Pharmacy","miles":0.51},{"name":"Cardiovascular Associates of Marin & San Francisco Inc.","miles":0.64}],"fitness":[{"name":"Club Pilates","miles":0.46},{"name":"F45 Training","miles":0.46},{"name":"Pure Barre","miles":0.51}],"schools":[{"name":"Lynwood Elementary School","miles":0.12},{"name":"Noah's Ark Preschool","miles":0.26},{"name":"Montessori School of Novato","miles":0.67}],"groceries":[{"name":"GNC Live Well","miles":0.53},{"name":"BevMo","miles":0.58},{"name":"Elenita","miles":0.61}]},"property":{"beds":3,"sqft":1400,"type":"Single Family","baths":2,"county":"Marin","features":{"pool":true,"garage":true,"heating":true,"fireplace":true,"garageType":"Garage","heatingType":"Central","garageSpaces":1,"architectureType":"Contemporary"},"lot_sqft":7501,"year_built":1955,"last_sale_date":"2020-07-28","last_sale_price":825000},"highlights":["Built in 1955 (71 years old).","Homes this age often need roof, plumbing, electrical or HVAC updates; ask for permit and replacement history.","Zone X: minimal flood risk.","Strong earthquake shaking is expected here (USGS seismic design category D). Ask whether the house is bolted to its foundation and braced.","FEMA rates expected yearly losses here as high for: earthquake, river flooding.","Asking about 15% above the ZIP median per square foot for single family homes (11 listings compared)."],"zip_market":{"all":{"listings":27,"ppsf_listings":26,"p25_ppsf":422,"p75_ppsf":655,"median_days":66,"median_ppsf":495,"median_price":699500,"property_type":"All"},"same_type":{"listings":11,"ppsf_listings":11,"p25_ppsf":603,"p75_ppsf":798,"median_days":41,"median_ppsf":660,"median_price":1198000,"property_type":"Single Family"}},"tax_history":[{"tax":12114,"land":519561,"year":2025,"assessed":892995,"improvements":373434},{"tax":11912,"land":509376,"year":2024,"assessed":875490,"improvements":366114},{"tax":11126,"land":499392,"year":2023,"assessed":858330,"improvements":358938},{"tax":2215,"land":24099,"year":2020,"assessed":94434,"improvements":70335},{"tax":2034,"land":23626,"year":2019,"assessed":92582,"improvements":68956}],"sale_history":[{"date":"2020-07-28","event":"Sale","price":825000}],"places_within_1_mile":{"parks":5,"dining":34,"health":16,"fitness":6,"schools":10,"groceries":3},"sources":{"flood":"FEMA National Flood Hazard Layer","hazards":"FEMA National Risk Index; USGS; US Forest Service; California Geological Survey and CAL FIRE (California only)","market":"Saved RentCast sale listings","places":"LocalConnect business directory","record":"RentCast property records"}};
+const SAMPLE = {"lat":38.085226,"lon":-122.560306,"zip":"94947","flood":{"text":"Zone X: minimal flood risk.","zone":"X","subtype":"AREA OF MINIMAL FLOOD HAZARD","high_risk":false},"value":{"kind":"asking","ppsf":757,"price":1060000,"vs_zip_pct":15,"compared_with":11,"zip_median_ppsf":660},"scores":{"fire":95,"flood":95,"quake":65,"overall":51,"weights":{"condition":45,"age_systems":35,"natural_hazards":20},"condition":null,"age_systems":48,"other_hazards":55,"natural_hazards":55,"overall_is_partial":true},"hazards":{"note":"From federal (FEMA, USGS, US Forest Service) and, in California, state maps. Informational only, not an official natural hazard disclosure.","fire_map":"CAL FIRE Fire Hazard Severity Zones (2025, local areas)","landslide":false,"fault_zone":null,"faults_3mi":[{"age":"<1,600,000","name":"Burdell Mountain fault"}],"fire_class":"NonWildland","report_link":null,"liquefaction":false,"wildfire_potential":"Non-burnable","shaking_category":"D","peak_ground_accel_g":0.6,"census_tract":"06041104102","california_maps":"true","fema_loss_ratings":{"Hail":"Very Low","Drought":"Very Low","Tornado":"Very Low","Avalanche":"Very Low","Heat wave":"Relatively Low","Landslide":"Relatively Low","Lightning":"Very Low","Earthquake":"Relatively High","Strong wind":"Very Low","River flooding":"Relatively High","Coastal flooding":"Relatively Low"}},"address":"1284 Lynwood Dr, Novato, CA 94947","listing":{"mls":"326094883","price":1060000,"listed":"2026-11-20","office":"Golden Gate Sotheby's International Realty","days_on_market":17},"nearest":{"parks":[{"lat":38.087643,"lon":-122.562477,"name":"Lynnwood Hill Park","miles":0.2},{"lat":38.081226,"lon":-122.575111,"name":"Indian Valley Trail","miles":0.85},{"lat":38.093849,"lon":-122.572754,"name":"Arroyo Avichi Playground","miles":0.9}],"dining":[{"lat":38.088856,"lon":-122.564766,"name":"Krispy Krunchy Chicken","miles":0.35},{"lat":38.089809,"lon":-122.555351,"name":"Pardon My Cheesesteak","miles":0.42},{"lat":38.089478,"lon":-122.554771,"name":"In-N-Out Burger","miles":0.42}],"health":[{"lat":38.086117,"lon":-122.551277,"name":"Tamalpais Pediatrics","miles":0.49},{"lat":38.089954,"lon":-122.553192,"name":"CVS Pharmacy","miles":0.51},{"lat":38.094501,"lon":-122.559326,"name":"Cardiovascular Associates of Marin & San Francisco Inc.","miles":0.64}],"fitness":[{"lat":38.090481,"lon":-122.555092,"name":"Club Pilates","miles":0.46},{"lat":38.090626,"lon":-122.555237,"name":"F45 Training","miles":0.46},{"lat":38.088879,"lon":-122.552094,"name":"Pure Barre","miles":0.51}],"schools":[{"lat":38.086555,"lon":-122.561852,"name":"Lynwood Elementary School","miles":0.12},{"lat":38.087746,"lon":-122.563972,"name":"Noah's Ark Preschool","miles":0.26},{"lat":38.09296,"lon":-122.567696,"name":"Montessori School of Novato","miles":0.67}],"groceries":[{"lat":38.091114,"lon":-122.553978,"name":"GNC Live Well","miles":0.53},{"lat":38.092152,"lon":-122.55442,"name":"BevMo","miles":0.58},{"lat":38.093094,"lon":-122.555161,"name":"Elenita","miles":0.61}]},"property":{"beds":3,"sqft":1400,"type":"Single Family","baths":2,"county":"Marin","features":{"pool":true,"garage":true,"heating":true,"fireplace":true,"garageType":"Garage","heatingType":"Central","garageSpaces":1,"architectureType":"Contemporary"},"lot_sqft":7501,"year_built":1955,"last_sale_date":"2020-07-28","last_sale_price":825000},"highlights":["Built in 1955 (71 years old).","Homes this age often need roof, plumbing, electrical or HVAC updates; ask for permit and replacement history.","Zone X: minimal flood risk.","Strong earthquake shaking is expected here (USGS seismic design category D). Ask whether the house is bolted to its foundation and braced.","FEMA rates expected yearly losses here as high for: earthquake, river flooding.","Asking about 15% above the ZIP median per square foot for single family homes (11 listings compared)."],"zip_market":{"all":{"listings":27,"ppsf_listings":26,"p25_ppsf":422,"p75_ppsf":655,"median_days":66,"median_ppsf":495,"median_price":699500,"property_type":"All"},"same_type":{"listings":11,"ppsf_listings":11,"p25_ppsf":603,"p75_ppsf":798,"median_days":41,"median_ppsf":660,"median_price":1198000,"property_type":"Single Family"}},"tax_history":[{"tax":12114,"land":519561,"year":2025,"assessed":892995,"improvements":373434},{"tax":11912,"land":509376,"year":2024,"assessed":875490,"improvements":366114},{"tax":11126,"land":499392,"year":2023,"assessed":858330,"improvements":358938},{"tax":2215,"land":24099,"year":2020,"assessed":94434,"improvements":70335},{"tax":2034,"land":23626,"year":2019,"assessed":92582,"improvements":68956}],"sale_history":[{"date":"2020-07-28","event":"Sale","price":825000}],"places_within_1_mile":{"parks":5,"dining":34,"health":16,"fitness":6,"schools":10,"groceries":3},"sources":{"flood":"FEMA National Flood Hazard Layer","hazards":"FEMA National Risk Index; USGS; US Forest Service; California Geological Survey and CAL FIRE (California only)","market":"Saved RentCast sale listings","places":"LocalConnect business directory","record":"RentCast property records"}};
 
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -237,7 +339,8 @@ const date = s => { if (!s) return '–'; const [y, m, d] = String(s).slice(0, 1
 const PLACE_NAMES = { groceries: 'Food and drink stores', dining: 'Places to eat', parks: 'Parks', schools: 'Schools', health: 'Health care', transit: 'Transit', fitness: 'Fitness', libraries: 'Libraries' };
 let current = null;
 
-function render(r, isSample) {
+function render(r, isSample, keepPhotos) {
+  if (!keepPhotos && current && current.address !== r.address) shown = [];
   current = r;
   const p = r.property || {}, l = r.listing, v = r.value, s = r.scores || {};
   $('addr').textContent = r.address || 'House report';
@@ -256,6 +359,9 @@ function render(r, isSample) {
   $('bars').innerHTML = rows.map(([k, val, wt]) => `<div class="bar"><span>${esc(k)} <span class="mute">${esc(wt)}%</span></span><div class="track${val == null ? ' empty' : ''}"><div class="fill" style="width:${val == null ? 0 : Math.max(0, Math.min(100, +val))}%"></div></div><span class="v">${val == null ? 'n/a' : esc(val)}</span></div>`).join('');
 
   renderCondition(r.condition);
+  initCost(r);
+  drawMap(r);
+  loadPhotos(r);
   $('hl').innerHTML = (r.highlights || []).map(h => `<li>${esc(h)}</li>`).join('') || '<li class="mute">No highlights yet.</li>';
   const f = r.flood || {};
   $('zone').textContent = f.zone || '–';
@@ -323,24 +429,18 @@ function render(r, isSample) {
   drawStrip();
 }
 
-function renderCondition(c) {
-  const bad = g => /poor/i.test(g), top = g => /excellent/i.test(g);
-  if (!c) {
-    $('condTitle').textContent = 'Condition';
-    $('condSum').textContent = 'No photos checked yet. Add photos to grade this home\'s visible condition.';
-    $('areas').tBodies[0].innerHTML = ''; $('repairs').innerHTML = ''; $('condNote').textContent = '';
-    return;
-  }
-  $('condTitle').textContent = `Condition ${c.score ?? '–'}/100`;
-  $('condSum').textContent = (c.summary || '') + (c.photos ? ` (${c.photos} photos, ${date(c.graded_at)})` : '');
-  $('areas').tBodies[0].innerHTML = (c.areas || []).map(a => `<tr><td><b>${esc(a.area)}</b></td><td><span class="g${bad(a.grade) ? ' bad' : top(a.grade) ? ' top' : ''}">${esc(a.grade)}</span></td><td class="mute">${esc(a.reason)}</td></tr>`).join('');
-  const order = { now: 0, soon: 1, later: 2 };
-  $('repairs').innerHTML = (c.repairs || []).slice().sort((a, b) => order[a.urgency] - order[b.urgency])
-    .map(x => `<li><span class="u ${x.urgency === 'now' ? 'now' : ''}">${x.urgency === 'now' ? 'Fix now' : x.urgency === 'soon' ? 'Within a year' : 'Later'}</span><span>${esc(x.item)}</span><a href="${HANDYMATCH}">Get a quote</a></li>`).join('');
-  const nv = (c.not_visible || []).length ? ' Not shown in the photos: ' + c.not_visible.map(x => x.toLowerCase()).join(', ') + '.' : '';
-  $('condNote').textContent = (c.note || '') + nv;
+// ---------- Photos: tagging, upload, results, viewer ----------
+const ROOMS = ['Roof', 'Exterior', 'Kitchen', 'Bathrooms', 'Living areas', 'Bedrooms', 'Floors', 'Windows and doors', 'Systems', 'Garage', 'Yard', 'Other'];
+let picked = [];          // photos chosen in this browser, before upload
+let shown = [];           // photos the results refer to: [{n, url, label}]
+function guessRoom(name) {
+  const n = name.toLowerCase();
+  const map = [['roof', 'Roof'], ['kitchen', 'Kitchen'], ['bath', 'Bathrooms'], ['bed', 'Bedrooms'], ['living', 'Living areas'], ['family', 'Living areas'],
+    ['floor', 'Floors'], ['window', 'Windows and doors'], ['door', 'Windows and doors'], ['heater', 'Systems'], ['furnace', 'Systems'], ['panel', 'Systems'],
+    ['garage', 'Garage'], ['yard', 'Yard'], ['garden', 'Yard'], ['front', 'Exterior'], ['back', 'Exterior'], ['outside', 'Exterior'], ['exterior', 'Exterior']];
+  for (const [k, v] of map) if (n.includes(k)) return v;
+  return 'Other';
 }
-
 // Shrink each photo in the browser (max 1280 px, JPEG). Redrawing drops location and camera data.
 function shrink(file) {
   return new Promise((ok, fail) => {
@@ -351,40 +451,212 @@ function shrink(file) {
       c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
       URL.revokeObjectURL(url);
-      ok({ type: 'image/jpeg', data: c.toDataURL('image/jpeg', 0.82).split(',')[1], label: file.name.replace(/\.[^.]+$/, '').slice(0, 60), preview: c.toDataURL('image/jpeg', 0.5) });
+      const full = c.toDataURL('image/jpeg', 0.82);
+      ok({ type: 'image/jpeg', data: full.split(',')[1], full, room: guessRoom(file.name) });
     };
     img.onerror = () => { URL.revokeObjectURL(url); fail(new Error('bad image')); };
     img.src = url;
   });
 }
-let picked = [];
-function photoReady() { $('pgo').disabled = !(picked.length && $('pconsent').checked); }
-$('pfiles').addEventListener('change', async e => {
-  const files = [...e.target.files].filter(f => f.type.startsWith('image/')).slice(0, 12);
-  $('pmsg').textContent = files.length ? 'Preparing photos…' : '';
-  picked = [];
-  for (const f of files) { try { picked.push(await shrink(f)); } catch (err) {} }
-  $('thumbs').innerHTML = picked.map(p => `<img alt="" src="${p.preview}">`).join('');
-  $('pmsg').textContent = e.target.files.length > 12 ? 'Only the first 12 photos will be used.' : (picked.length ? `${picked.length} photo${picked.length === 1 ? '' : 's'} ready.` : '');
+function drawCards() {
+  $('cards').innerHTML = picked.map((p, i) => `<div class="card"><span class="n">${i + 1}</span><img alt="Photo ${i + 1}" src="${p.full}">
+    <button type="button" class="x" data-rm="${i}" aria-label="Remove photo ${i + 1}">×</button>
+    <select data-room="${i}" aria-label="Room for photo ${i + 1}">${ROOMS.map(r => `<option${r === p.room ? ' selected' : ''}>${r}</option>`).join('')}</select></div>`).join('');
   photoReady();
-});
+}
+function photoReady() { $('pgo').disabled = !(picked.length && $('pconsent').checked); }
+async function addFiles(list) {
+  const files = [...list].filter(f => f.type.startsWith('image/'));
+  const room = 12 - picked.length;
+  if (!files.length) return;
+  $('pmsg').textContent = 'Preparing photos…';
+  for (const f of files.slice(0, room)) { try { picked.push(await shrink(f)); } catch (err) {} }
+  drawCards();
+  $('pmsg').textContent = files.length > room ? 'Only 12 photos per check; extra photos were skipped.' : `${picked.length} photo${picked.length === 1 ? '' : 's'} ready. Check each room tag.`;
+}
+$('pfiles').addEventListener('change', e => { addFiles(e.target.files); e.target.value = ''; });
+const pf = $('pf');
+['dragenter', 'dragover'].forEach(t => pf.addEventListener(t, e => { e.preventDefault(); pf.classList.add('over'); }));
+['dragleave', 'drop'].forEach(t => pf.addEventListener(t, e => { e.preventDefault(); pf.classList.remove('over'); }));
+pf.addEventListener('drop', e => addFiles(e.dataTransfer?.files || []));
+$('cards').addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (b) { picked.splice(+b.dataset.rm, 1); drawCards(); } });
+$('cards').addEventListener('change', e => { const s = e.target.closest('[data-room]'); if (s) picked[+s.dataset.room].room = s.value; });
 $('pconsent').addEventListener('change', photoReady);
-$('pf').addEventListener('submit', async e => {
+pf.addEventListener('submit', async e => {
   e.preventDefault();
   if (!current || !picked.length || !$('pconsent').checked) return;
   $('pgo').disabled = true; $('pmsg').textContent = 'Checking photos… this takes about a minute.';
   try {
     const t = token();
     const res = await fetch(PHOTO_ENDPOINT, { method: 'POST', headers: Object.assign({ 'content-type': 'application/json' }, t ? { authorization: 'Bearer ' + t } : {}),
-      body: JSON.stringify({ address: current.address, consent: true, consent_text: $('pconsentText').textContent, photos: picked.map(({ type, data, label }) => ({ type, data, label })) }) });
+      body: JSON.stringify({ address: current.address, consent: true, consent_text: $('pconsentText').textContent,
+        photos: picked.map(p => ({ type: p.type, data: p.data, label: p.room })) }) });
     const j = await res.json().catch(() => ({}));
     if (!res.ok || !j.report) { $('pmsg').textContent = j.message || 'The photo check did not work.'; return; }
-    render(j.report, false);
-    $('pmsg').textContent = 'Done. The home score now includes condition.';
+    shown = picked.map((p, i) => ({ n: i + 1, url: p.full, label: p.room }));
+    picked = []; drawCards(); $('pconsent').checked = false;
+    render(j.report, false, true);
+    $('pmsg').textContent = 'Done. The home score now includes condition. Tap a grade or repair to see its photo.';
   } catch (err) {
     $('pmsg').textContent = 'Could not reach the photo service. Check your connection and try again.';
   } finally { photoReady(); }
 });
+
+function renderCondition(c) {
+  const bad = g => /poor/i.test(g), top = g => /excellent/i.test(g);
+  if (!c) {
+    $('condTitle').textContent = 'Condition';
+    $('condSum').textContent = 'No photos checked yet. Add photos to grade this home\'s visible condition.';
+    $('areas').tBodies[0].innerHTML = ''; $('repairs').innerHTML = ''; $('condNote').textContent = ''; $('gal').innerHTML = '';
+    return;
+  }
+  const have = n => shown.some(s => s.n === n && s.url);
+  $('condTitle').textContent = `Condition ${c.score ?? '–'}/100`;
+  $('condSum').textContent = (c.summary || '') + (c.photos ? ` (${c.photos} photos, ${date(c.graded_at)})` : '');
+  $('areas').tBodies[0].innerHTML = (c.areas || []).map((a, i) => {
+    const ps = (a.photos || []).filter(have);
+    return `<tr class="${ps.length ? 'has' : ''}" ${ps.length ? `data-area="${i}" tabindex="0"` : ''}><td><b>${esc(a.area)}</b></td><td><span class="g${bad(a.grade) ? ' bad' : top(a.grade) ? ' top' : ''}">${esc(a.grade)}</span></td><td class="mute">${esc(a.reason)}${ps.length ? ` <span class="see">See photo${ps.length > 1 ? 's' : ''}</span>` : ''}</td></tr>`;
+  }).join('');
+  const order = { now: 0, soon: 1, later: 2 };
+  const reps = (c.repairs || []).slice().sort((a, b) => order[a.urgency] - order[b.urgency]);
+  $('repairs').innerHTML = reps.map((x, i) => `<li><span class="u ${x.urgency === 'now' ? 'now' : ''}">${x.urgency === 'now' ? 'Fix now' : x.urgency === 'soon' ? 'Within a year' : 'Later'}</span><span>${esc(x.item)}</span>${have(x.photo) ? `<button type="button" class="see" data-rep="${i}">See photo</button>` : ''}<a href="${HANDYMATCH}" target="_blank" rel="noopener">Get a quote</a></li>`).join('');
+  $('repairs').dataset.list = JSON.stringify(reps);
+  $('gal').innerHTML = shown.filter(s => s.url).map(s => `<button type="button" data-n="${s.n}" aria-label="Open photo ${s.n}"><img alt="" src="${esc(s.url)}"><span>${s.n}. ${esc(s.label || '')}</span></button>`).join('');
+  const nv = (c.not_visible || []).length ? ' Not shown in the photos: ' + c.not_visible.map(x => x.toLowerCase()).join(', ') + '.' : '';
+  $('condNote').textContent = (c.note || '') + nv;
+}
+// Load the uploader's own saved photos (private, short-lived links) so grades can show them.
+async function loadPhotos(r) {
+  if (!r?.condition || shown.length || !token()) return;
+  try {
+    const res = await fetch(PHOTO_ENDPOINT, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token() },
+      body: JSON.stringify({ action: 'photos', address: r.address }) });
+    const j = await res.json().catch(() => ({}));
+    if (Array.isArray(j.photos) && j.photos.length && current === r) { shown = j.photos; renderCondition(r.condition); }
+  } catch (e) {}
+}
+
+// Viewer
+let lbList = [], lbAt = 0, lbFrom = null;
+function openViewer(list, caption, at = 0) {
+  lbList = list.map(n => shown.find(s => s.n === n)).filter(s => s && s.url);
+  if (!lbList.length) return;
+  lbAt = Math.min(at, lbList.length - 1); lbFrom = document.activeElement;
+  $('lbCap').textContent = caption || '';
+  $('lb').hidden = false; showViewer(); $('lbClose').focus();
+}
+function showViewer() {
+  const s = lbList[lbAt];
+  $('lbImg').src = s.url; $('lbImg').alt = `Photo ${s.n}${s.label ? ', ' + s.label : ''}`;
+  $('lbTitle').textContent = `Photo ${s.n}${s.label ? ' · ' + s.label : ''}${lbList.length > 1 ? ` (${lbAt + 1} of ${lbList.length})` : ''}`;
+  $('lbPrev').hidden = $('lbNext').hidden = lbList.length < 2;
+}
+function closeViewer() { $('lb').hidden = true; $('lbImg').src = ''; if (lbFrom) lbFrom.focus(); }
+$('lbClose').addEventListener('click', closeViewer);
+$('lbPrev').addEventListener('click', () => { lbAt = (lbAt - 1 + lbList.length) % lbList.length; showViewer(); });
+$('lbNext').addEventListener('click', () => { lbAt = (lbAt + 1) % lbList.length; showViewer(); });
+$('lb').addEventListener('click', e => { if (e.target === $('lb') || e.target.classList.contains('mid')) closeViewer(); });
+document.addEventListener('keydown', e => {
+  if ($('lb').hidden) return;
+  if (e.key === 'Escape') closeViewer();
+  if (e.key === 'ArrowLeft') $('lbPrev').click();
+  if (e.key === 'ArrowRight') $('lbNext').click();
+});
+$('areas').addEventListener('click', e => {
+  const tr = e.target.closest('tr[data-area]'); if (!tr || !current?.condition) return;
+  const a = current.condition.areas[+tr.dataset.area];
+  openViewer(a.photos || [], `${a.area}: ${a.grade}. ${a.reason}`);
+});
+$('areas').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('tr[data-area]')) e.target.click(); });
+$('repairs').addEventListener('click', e => {
+  const b = e.target.closest('[data-rep]'); if (!b) return;
+  const x = JSON.parse($('repairs').dataset.list || '[]')[+b.dataset.rep];
+  if (x) openViewer([x.photo], x.item);
+});
+$('gal').addEventListener('click', e => {
+  const b = e.target.closest('[data-n]'); if (!b) return;
+  const ns = shown.filter(s => s.url).map(s => s.n);
+  openViewer(ns, '', ns.indexOf(+b.dataset.n));
+});
+
+// ---------- Monthly cost calculator ----------
+const COST_COLORS = ['#111111', '#7a7a74', '#b9b9b2', '#ffe600', '#e8823a', '#4f7cac'];
+const usd = v => '$' + Math.round(v).toLocaleString('en-US');
+function initCost(r) {
+  const p = r.property || {}, l = r.listing || {}, v = r.value || {};
+  const price = l.price || v.mid || p.last_sale_price || 500000;
+  const tax = (r.tax_history || []).find(t => t.tax && t.assessed);
+  const age = p.year_built ? new Date().getFullYear() - p.year_built : null;
+  $('cPrice').value = Math.round(price);
+  $('cTax').value = tax ? (100 * tax.tax / tax.assessed).toFixed(2) : '1.10';
+  $('cIns').value = Math.round(price * 0.0035 / 50) * 50;
+  $('cHoa').value = l.hoa ?? (r.property?.hoa?.fee ?? 0);
+  $('cKeep').value = age == null ? 1 : age > 60 ? 2 : age > 40 ? 1.5 : age > 20 ? 1.25 : 1;
+  calc();
+}
+function calc() {
+  const r = current || {};
+  const price = Math.max(0, +$('cPrice').value || 0);
+  const downPct = +$('cDown').value, rate = +$('cRate').value, years = +$('cTerm').value;
+  const loan = price * (1 - downPct / 100), i = rate / 100 / 12, n = years * 12;
+  const pi = loan <= 0 ? 0 : i === 0 ? loan / n : loan * i / (1 - Math.pow(1 + i, -n));
+  const parts = [
+    ['Principal and interest', pi],
+    ['Property tax', price * (+$('cTax').value || 0) / 100 / 12],
+    ['Insurance', (+$('cIns').value || 0) / 12],
+    ['HOA', +$('cHoa').value || 0],
+    ['Mortgage insurance', downPct < 20 ? loan * 0.005 / 12 : 0],
+    ['Upkeep and repairs', price * (+$('cKeep').value) / 100 / 12],
+  ];
+  const total = parts.reduce((s, [, v]) => s + v, 0);
+  $('cDownOut').textContent = `${downPct}% · ${usd(price * downPct / 100)}`;
+  $('cRateOut').textContent = `${rate.toFixed(3).replace(/0+$/, '').replace(/\.$/, '')}%`;
+  $('cKeepOut').textContent = `${(+$('cKeep').value).toFixed(2).replace(/0$/, '')}% · ${usd(price * $('cKeep').value / 100)} a year`;
+  $('cTotal').textContent = usd(total) + '/mo';
+  $('cStack').innerHTML = parts.map(([k, v], ix) => v > 0 ? `<span title="${k}" style="width:${(100 * v / total).toFixed(2)}%;background:${COST_COLORS[ix]}"></span>` : '').join('');
+  $('cLegend').innerHTML = parts.filter(([, v]) => v > 0).map(([k, v]) => `<li><i style="background:${COST_COLORS[parts.findIndex(p => p[0] === k)]}"></i><span>${k}</span><b>${usd(v)}</b></li>`).join('');
+  const notes = [`Cash at closing: about ${usd(price * downPct / 100 + price * 0.03)} (down payment plus roughly 3% closing costs).`];
+  if (downPct < 20) notes.push('Under 20% down usually adds mortgage insurance (estimated at 0.5% of the loan a year).');
+  if (r.flood?.high_risk) notes.push('High-risk flood zone: lenders usually require flood insurance, which is not included here.');
+  if (r.state === 'CA' || /, CA \d/.test(r.address || '')) notes.push('California resets property tax on sale, so the tax uses the price, not the current assessment.');
+  $('cNote').textContent = notes.join(' ');
+}
+['cPrice', 'cDown', 'cRate', 'cTerm', 'cTax', 'cIns', 'cHoa', 'cKeep'].forEach(id => $(id).addEventListener('input', calc));
+
+// ---------- Map with hazard layers ----------
+let map = null, layers = {}, homeMarker = null;
+const PLACE_COLORS = { groceries: '#2f855a', dining: '#e8823a', parks: '#38a169', schools: '#4f7cac', health: '#c8102e', transit: '#6b46c1', fitness: '#7a7a74', libraries: '#975a16' };
+function ensureMap() {
+  if (map || !window.L) { if (!window.L) $('mapMsg').textContent = 'The map library did not load.'; return !!map; }
+  map = L.map('map', { scrollWheelZoom: false });
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+  if (L.esri) {
+    layers.flood = L.esri.dynamicMapLayer({ url: 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer', layers: [28], opacity: 0.55, attribution: 'FEMA' });
+    layers.fire = L.esri.imageMapLayer({ url: 'https://imagery.geoplatform.gov/iipp/rest/services/Fire_Aviation/USFS_EDW_RMRS_WildfireHazardPotentialClassified/ImageServer', opacity: 0.5, attribution: 'US Forest Service' });
+    layers.fault = L.esri.dynamicMapLayer({ url: 'https://services.gis.ca.gov/arcgis/rest/services/GeoscientificInformation/Fault_Lines/MapServer', layers: [0, 1, 2, 3, 4], opacity: 0.8, attribution: 'California Geological Survey' });
+  } else $('mapMsg').textContent = 'Hazard layers could not load; the street map still works.';
+  layers.places = L.layerGroup();
+  [['lFlood', 'flood'], ['lFire', 'fire'], ['lFault', 'fault'], ['lPlaces', 'places']].forEach(([id, k]) => {
+    $(id).addEventListener('change', () => toggleLayer(k, $(id).checked));
+  });
+  return true;
+}
+function toggleLayer(k, on) { const l = layers[k]; if (!l || !map) return; if (on) l.addTo(map); else map.removeLayer(l); }
+function drawMap(r) {
+  if (r.lat == null || r.lon == null || !ensureMap()) return;
+  map.setView([r.lat, r.lon], 15);
+  if (homeMarker) homeMarker.remove();
+  homeMarker = L.circleMarker([r.lat, r.lon], { radius: 10, color: '#111', weight: 3, fillColor: '#ffe600', fillOpacity: 1 }).addTo(map)
+    .bindPopup(`<b>${esc(r.address)}</b>`);
+  layers.places.clearLayers();
+  for (const [g, list] of Object.entries(r.nearest || {})) for (const x of list) {
+    if (x.lat == null) continue;
+    L.circleMarker([x.lat, x.lon], { radius: 6, color: '#fff', weight: 1.5, fillColor: PLACE_COLORS[g] || '#555', fillOpacity: 1 })
+      .bindPopup(`<b>${esc(x.name)}</b><br>${esc(PLACE_NAMES[g] || g)} · ${(+x.miles).toFixed(1)} mi`).addTo(layers.places);
+  }
+  [['lFlood', 'flood'], ['lFire', 'fire'], ['lFault', 'fault'], ['lPlaces', 'places']].forEach(([id, k]) => toggleLayer(k, $(id).checked));
+  setTimeout(() => map.invalidateSize(), 50);
+}
 
 const svg = $('strip');
 function drawStrip() {
