@@ -36,15 +36,19 @@ Search the code for `[` and `TODO`:
 
 ## Database (Supabase)
 
-`supabase/schema.sql` creates the HandyMatch database: homeowners, pros, requests (with TCPA consent proof), lead assignments (one pro per request), a ledger of charges and credits, credits, calls, pro documents, and a starting price list.
+HandyMatch shares the LocalConnect Supabase project (`zip-zcta`, ID `pipzvzxcfvsxyiwmqpyv`). Its tables live in their own `handymatch` schema, separate from LocalConnect's, and logins are shared between the two sites.
 
-To set it up: Supabase dashboard → your project → **SQL Editor** → **New query** → paste the whole file → **Run**. Run it once, on a new project.
+`supabase/schema.sql` creates the HandyMatch tables: homeowners, pros, requests (with TCPA consent proof), lead assignments (one pro per request), a ledger of charges and credits, credits, calls, pro documents, and a starting price list.
+
+It is already applied to that project. To rebuild on a new project: Supabase dashboard → your project → **SQL Editor** → **New query** → paste the whole file → **Run**. Run it once.
+
+The `handymatch` schema is not exposed through the Data API; the form functions below reach it with a direct database connection (`SUPABASE_DB_URL`, provided to every Edge Function).
 
 Lead routing and credits go through the `assign_lead` and `issue_credit` functions, called from the server with the service role key. Row-level security lets each pro see only their own leads, balance and documents.
 
 ### Homeowner form → database
 
-`supabase/functions/submit-request/index.ts` is a Supabase Edge Function that receives the homeowner form, checks the fields (service, name, 5-digit ZIP, US mobile number, consent), blocks other websites and simple spam bots, limits each phone number to 5 requests a day, and saves the homeowner and request (with consent text, time, IP and browser) using the service role key. Requests arrive with status `new`.
+`supabase/functions/submit-request/index.ts` is a Supabase Edge Function that receives the homeowner form, checks the fields (service, name, 5-digit ZIP, US mobile number, consent), blocks other websites and simple spam bots, limits each phone number to 5 requests a day, and saves the homeowner and request (with consent text, time, IP and browser) in the `handymatch` schema. Requests arrive with status `new`.
 
 ### Pro form → database
 

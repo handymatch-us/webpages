@@ -1,12 +1,16 @@
 // HandyMatch: receives the pro sign-up form and saves it as an application.
+// Runs in the shared LocalConnect project; HandyMatch data lives in the
+// separate `handymatch` schema, reached with a direct database connection.
 //
-// Public endpoint (no login), so it validates everything itself, like
-// submit-request: allowed website origins only, a hidden spam field, strict
-// field checks, and a per-phone limit. Applications land in
-// public.pro_applications with status "new". A person reviews each one,
-// creates the pro's login and row in public.pros, and sets pro_id.
+// Public endpoint (no login), so it validates everything itself: allowed
+// website origins only, a hidden spam field, strict field checks, and a
+// per-phone limit. Applications land in handymatch.pro_applications with
+// status "new". A person reviews each one, creates the pro's login and row in
+// handymatch.pros, and sets pro_id.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+import postgres from "npm:postgres@3.4.5";
+
+const sql = postgres(Deno.env.get("SUPABASE_DB_URL")!, { prepare: false, max: 1 });
 
 const ALLOWED_ORIGINS = new Set([
   "https://handymatch-us.github.io",
@@ -105,36 +109,30 @@ Deno.serve(async (req) => {
   if (termsText.length < 20 || body.terms !== true) problems.push("terms");
   if (problems.length) return reply(422, { error: "Please check these fields", fields: problems }, origin);
 
-  const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
-    auth: { persistSession: false },
-  });
-
-  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-  const { count, error: countError } = await db.from("pro_applications")
-    .select("id", { count: "exact", head: true })
-    .eq("phone", phone).gte("created_at", since);
-  if (countError) return reply(500, { error: "Something went wrong. Please call us." }, origin);
-  if ((count ?? 0) >= MAX_APPLICATIONS_PER_PHONE_PER_DAY) {
-    return reply(429, { error: "We already have your sign-up. We’ll text you soon." }, origin);
-  }
-
   const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || null;
+  const userAgent = text(req.headers.get("user-agent"), 500) || null;
 
-  const { data: application, error: insertError } = await db.from("pro_applications").insert({
-    business_name: businessName,
-    contact_name: contactName,
-    phone,
-    email,
-    trades,
-    zip_codes: zips,
-    license_number: license,
-    source,
-    terms_text: termsText,
-    terms_ip: ip,
-    terms_user_agent: text(req.headers.get("user-agent"), 500) || null,
-  }).select("id").single();
+  try {
+    const [{ n }] = await sql`
+      select count(*)::int as n from handymatch.pro_applications
+      where phone = ${phone} and created_at >= now() - interval '24 hours'`;
+    if (n >= MAX_APPLICATIONS_PER_PHONE_PER_DAY) {
+      return reply(429, { error: "We already have your sign-up. We’ll text you soon." }, origin);
+    }
 
-  if (insertError || !application) return reply(500, { error: "Something went wrong. Please call us." }, origin);
+    const [application] = await sql`
+      insert into handymatch.pro_applications
+        (business_name, contact_name, phone, email, trades, zip_codes, license_number, source,
+         terms_text, terms_ip, terms_user_agent)
+      values
+        (${businessName}, ${contactName}, ${phone}, ${email},
+         ${trades}::text[]::handymatch.service_type[], ${zips}::text[], ${license}, ${source},
+         ${termsText}, ${ip}::inet, ${userAgent})
+      returning id`;
 
-  return reply(201, { ok: true, application_id: application.id }, origin);
+    return reply(201, { ok: true, application_id: application.id }, origin);
+  } catch (e) {
+    console.error("submit-pro-signup failed", e);
+    return reply(500, { error: "Something went wrong. Please call us." }, origin);
+  }
 });
